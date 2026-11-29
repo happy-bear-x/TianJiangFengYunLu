@@ -75,6 +75,16 @@ struct Config {
      * makes neighbouring pixels different widths and every edge jitters. */
     bool hdSharpFinal;
 
+    /* User-facing sharpness for the final blit, in [-1, 1]. 0 leaves the
+     * resampling filter untouched. The filter has to spread every edge
+     * over a non-integer number of screen pixels (1.5x on a 1280x720
+     * window), which is what reads as "soft"; positive values add back
+     * edge contrast (unsharp mask against a one-texel low pass), negative
+     * values blend toward the plain low pass. Applied in the same pass as
+     * the blit, normalised to the scale factor, so it looks the same on
+     * a downscale (emulator) and an upscale (phone) window. */
+    float hdSharpen;
+
     /* Global logical -> physical scale factor for the whole 2D layer.
      * 1 = original behaviour. 2 = every Bitmap is allocated at twice the
      * logical size, every coordinate handed in from Ruby is doubled on the

@@ -151,11 +151,15 @@ public:
 	/* Size of the destination rectangle in pixels */
 	void setDestSize(const Vec2i &value);
 
+	/* Unsharp amount for the blit, see Config::hdSharpen. */
+	void setSharpen(float value);
+
 	bool valid() const { return m_valid; }
 
 private:
 	GLint u_texSize;
 	GLint u_destSize;
+	GLint u_sharpen;
 	bool m_valid;
 };
 

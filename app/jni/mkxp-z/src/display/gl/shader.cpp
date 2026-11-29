@@ -379,10 +379,11 @@ SharpBilinearShader::SharpBilinearShader() : m_valid(false)
 		ShaderBase::init();
 		GET_U(texSize);
 		GET_U(destSize);
-		m_valid = (u_texSize >= 0 && u_destSize >= 0);
+		GET_U(sharpen);
+		m_valid = (u_texSize >= 0 && u_destSize >= 0 && u_sharpen >= 0);
 
-		SDL_Log("TJHD: sharpbilinear compiled, texSize=%d destSize=%d",
-		        (int)u_texSize, (int)u_destSize);
+		SDL_Log("TJHD: sharpbilinear compiled, texSize=%d destSize=%d sharpen=%d",
+		        (int)u_texSize, (int)u_destSize, (int)u_sharpen);
 	}
 	catch (const Exception &e)
 	{
@@ -401,6 +402,11 @@ void SharpBilinearShader::setDestSize(const Vec2i &value)
 	gl.Uniform2f(u_destSize, (float)value.x, (float)value.y);
 }
 
+void SharpBilinearShader::setSharpen(float value)
+{
+	gl.Uniform1f(u_sharpen, value);
+}
+
 #else
 
 MMPXShader::MMPXShader() : m_valid(false) {}
@@ -409,6 +415,7 @@ void MMPXShader::setSourceSize(const Vec2i &) {}
 SharpBilinearShader::SharpBilinearShader() : m_valid(false) {}
 void SharpBilinearShader::setSourceSize(const Vec2i &) {}
 void SharpBilinearShader::setDestSize(const Vec2i &) {}
+void SharpBilinearShader::setSharpen(float) {}
 
 #endif
 

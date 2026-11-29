@@ -306,6 +306,7 @@ bool blitRectangleSharpBilinear(TEXFBO &source, const IntRect &src,
 	shader.setTexSize(Vec2i(src.w, src.h));
 	shader.setSourceSize(Vec2i(src.w, src.h));
 	shader.setDestSize(Vec2i(dstW, dstH));
+	shader.setSharpen(shState->rtData().config.hdSharpen);
 
 	Quad &quad = shState->gpQuad();
 	quad.setTexPosRect(src, dst);
