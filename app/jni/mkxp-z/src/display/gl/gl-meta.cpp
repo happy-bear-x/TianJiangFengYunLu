@@ -25,6 +25,7 @@
 #include "glstate.h"
 #include "quad.h"
 #include "shader.h"
+#include "eventthread.h" /* RGSSThreadData, for Config::hdSharpen */
 
 #include <SDL_log.h>
 
