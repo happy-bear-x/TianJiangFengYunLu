@@ -8,6 +8,7 @@
   "integerScalingLastMile": false,
   "hdUpscale": false,
   "hdSharpFinal": true,
+  "hdSharpen": 0.3,
   "vsync": true,
   "defScreenW": 640,
   "defScreenH": 480,
