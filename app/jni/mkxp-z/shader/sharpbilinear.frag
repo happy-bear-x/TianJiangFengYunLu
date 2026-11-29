@@ -20,9 +20,10 @@
  * resampling branch ran. Any resampler has to spread an edge over a
  * non-integer number of screen pixels, and that is what reads as "soft".
  * Positive values add the lost contrast back as an unsharp mask against a
- * one-texel bilinear low pass; negative values blend toward that low pass.
- * 0 is exactly the unmodified filter. The low pass is defined in source
- * texels, so the effect does not depend on the window size.
+ * low pass that is wider than the resampling kernel; negative values blend
+ * toward that low pass. 0 is exactly the unmodified filter. The low pass is
+ * defined in source texels and stretched by the downscale factor, so the
+ * effect does not depend on the window size.
  */
 
 #ifdef GL_FRAGMENT_PRECISION_HIGH
@@ -105,31 +106,54 @@ void main()
 		vec4 sum = vec4(0.0);
 		float wsum = 0.0;
 
-		/* Low pass for the unsharp term: plain bilinear on the four texels
-		 * around the sample position, collected from the same 4x4 taps. */
-		vec4 low = vec4(0.0);
-
 		/* 4x4 support (radius 2, taps -1..+2 about the sample position). */
 		for (int j = -1; j <= 2; ++j)
 		{
 			float wy = tjLz2Weight((float(j) - f.y) * s);
-			float by = (j == 0) ? 1.0 - f.y : ((j == 1) ? f.y : 0.0);
 
 			for (int i = -1; i <= 2; ++i)
 			{
 				float w = tjLz2Weight((float(i) - f.x) * s) * wy;
-				float bx = (i == 0) ? 1.0 - f.x : ((i == 1) ? f.x : 0.0);
-
-				vec4 c = tjTap(base + vec2(float(i), float(j)));
-
-				sum += c * w;
-				low += c * bx * by;
+				sum += tjTap(base + vec2(float(i), float(j))) * w;
 				wsum += w;
 			}
 		}
 
 		/* Negative lobes push values outside [0,1] on hard edges. */
-		gl_FragColor = tjUnsharp(sum / max(wsum, 0.0001), low);
+		vec4 col = sum / max(wsum, 0.0001);
+
+		/* Low pass for the unsharp term. It has to be *wider* than the
+		 * resampling kernel, otherwise (base - lowpass) measures the
+		 * kernel's own shape rather than the detail it removed: the
+		 * stretched Lanczos reaches 2/s texels, so a 2x2 bilinear "blur"
+		 * is narrower than the base and the knob works backwards (the
+		 * first A/B measured exactly that). Tent of half-width 2/s texels
+		 * over a 6x6 window, so it always covers the Lanczos support and
+		 * the effect scales with the footprint like the kernel does.
+		 * Skipped entirely at sharpen == 0 (the default): the blit costs
+		 * nothing extra unless the knob is used. */
+		if (abs(sharpen) >= 0.001)
+		{
+			float r = min(3.0, 2.0 / s);
+			vec4 low = vec4(0.0);
+			float lsum = 0.0;
+
+			for (int j = -2; j <= 3; ++j)
+			{
+				float wy = max(0.0, 1.0 - abs(float(j) - f.y) / r);
+
+				for (int i = -2; i <= 3; ++i)
+				{
+					float w = wy * max(0.0, 1.0 - abs(float(i) - f.x) / r);
+					low += tjTap(base + vec2(float(i), float(j))) * w;
+					lsum += w;
+				}
+			}
+
+			col = tjUnsharp(col, low / max(lsum, 0.0001));
+		}
+
+		gl_FragColor = col;
 		return;
 	}
 
@@ -148,7 +172,9 @@ void main()
 
 	vec4 centre = texture2D(texture, clamp(uv, vec2(0.0), vec2(1.0)));
 
-	/* Same one-texel bilinear low pass as the downscale branch. */
+	/* One-texel bilinear low pass. Here the base sample is a narrow band
+	 * around a texel centre (at most +-0.5 texel), so this is wider than
+	 * the base and (centre - lowpass) is the detail the band removed. */
 	vec4 c00 = tjTap(fi);
 	vec4 c10 = tjTap(fi + vec2(1.0, 0.0));
 	vec4 c01 = tjTap(fi + vec2(0.0, 1.0));
