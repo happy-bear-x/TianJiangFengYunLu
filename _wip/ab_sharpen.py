@@ -4,6 +4,7 @@
 只动 core.zip（mkxp.json 在里面）；game.zip 不受锐度影响，沿用工作区现有的那份。
 用法（仓库根目录）：python _wip/ab_sharpen.py -0.5
 """
+import re
 import shutil
 import subprocess
 import sys
@@ -26,9 +27,12 @@ def main():
 
     cfg = GAME / "mkxp.json"
     raw = open(cfg, encoding="utf-8", newline="").read()
-    assert '"hdSharpen"' not in raw, "mkxp.json already carries hdSharpen; restore it first"
-    assert raw.count(ANCHOR) == 1, "anchor not found exactly once"
-    patched = raw.replace(ANCHOR, ANCHOR + '\n  "hdSharpen": %s,' % level)
+    existing = re.search(r'"hdSharpen":\s*[-0-9.]+', raw)
+    if existing:
+        patched = raw[:existing.start()] + '"hdSharpen": %s' % level + raw[existing.end():]
+    else:
+        assert raw.count(ANCHOR) == 1, "anchor not found exactly once"
+        patched = raw.replace(ANCHOR, ANCHOR + '\n  "hdSharpen": %s,' % level)
 
     OUT_DIR.mkdir(exist_ok=True)
     try:
