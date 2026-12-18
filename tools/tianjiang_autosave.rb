@@ -55,6 +55,18 @@ module TJAutoSave
     begin; File.mtime(filename(i)); rescue Exception; nil; end
   end
 
+  # 读档界面从上到下的展示顺序：最新的排最上面，空槽沉底；
+  # 时间相同或缺失时按编号兜底，保证顺序稳定。
+  def ordered_indices
+    rows = (1..COUNT).map do |i|
+      t = exist?(i) ? begin; File.mtime(filename(i)); rescue Exception; nil; end : nil
+      [i, t]
+    end
+    rows.sort_by { |i, t| [t ? 0 : 1, t ? -t.to_f : 0.0, i] }.map { |i, _| i }
+  rescue Exception
+    (1..COUNT).to_a
+  end
+
   # 有空位先用空位，否则覆盖最老的一份 —— 5 份始终保有历史，
   # 写坏一份也不会把仅有的进度冲掉。
   def next_index
@@ -298,12 +310,15 @@ end
 # =====================================================================
 class Window_AutoSaveFile < Window_Base
   attr_reader :index
+  attr_reader :number
   attr_reader :selected
   attr_reader :filename
+  attr_reader :file_exist
 
-  def initialize(index, y, height)
+  def initialize(index, number, y, height)
     super(0, y, 640, height)
     @index = index
+    @number = number
     @filename = TJAutoSave.filename(index)
     @file_exist = FileTest.exist?(@filename)
     @time_stamp = nil
@@ -329,7 +344,7 @@ class Window_AutoSaveFile < Window_Base
   def refresh
     self.contents.clear
     self.contents.font.color = normal_color
-    self.contents.draw_text(4, 0, 260, 26, "自动 #{@index}")
+    self.contents.draw_text(4, 0, 260, 26, "自动 #{@number}")
     if @file_exist
       self.contents.draw_text(4, 0, 600, 26, TJAutoSave.play_text(@total_sec), 2)
       self.contents.font.color = disabled_color
@@ -375,15 +390,17 @@ class Scene_AutoSave < Scene_File
     @help_window = Window_Help.new
     @help_window.set_text(@help_text)
 
+    # 每行放哪一份存档：最新的一份在最上面（行 0），旧档依次往下，
+    # 空槽沉到底部。@index 仍保存真实文件编号，on_decision 按行取文件名。
+    @file_order = TJAutoSave.ordered_indices
     @savefile_windows = []
-    TJAutoSave::COUNT.times do |i|
+    TJAutoSave::COUNT.times do |row|
       @savefile_windows.push(
-        Window_AutoSaveFile.new(i + 1, TOP + i * ROW_H, ROW_H))
+        Window_AutoSaveFile.new(@file_order[row], row + 1, TOP + row * ROW_H, ROW_H))
     end
 
+    # 光标默认停在第一行（最新的一份）
     @file_index = 0
-    latest = TJAutoSave.latest_index
-    @file_index = latest - 1 if latest && latest >= 1 && latest <= TJAutoSave::COUNT
     @savefile_windows[@file_index].selected = true
 
     Graphics.transition
@@ -435,14 +452,14 @@ class Scene_AutoSave < Scene_File
     end
   end
 
-  # index 是数组下标（0 起），文件名编号是下标 + 1
+  # array_index 是当前显示行号（0 起，0 = 最新），文件名取该行的真实编号
   def on_decision(array_index)
     window = @savefile_windows[array_index]
-    unless window && window.instance_variable_get(:@file_exist)
+    unless window && window.file_exist
       $game_system.se_play($data_system.buzzer_se)
       return
     end
-    path = TJAutoSave.filename(array_index + 1)
+    path = window.filename
     $game_system.se_play($data_system.load_se)
     if TJAutoSave.load_file(path)
       $scene = Scene_Map.new
