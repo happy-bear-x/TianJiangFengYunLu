@@ -82,10 +82,11 @@ class Scene_Battle
 
   def update_phase3_skill_select
     tj_skill_hud_update
-    if @skill_window != nil
+    # 选中单体技能后原方法会把 @skill_window.visible 置为 false 并进入
+    # 目标选择；此时不能强制显示技能窗，否则会一直盖住目标界面。
+    if @skill_window != nil and @skill_window.visible
       @skill_window.opacity = 255
       @skill_window.back_opacity = 160
-      @skill_window.visible = true
     end
     if @status_window != nil and @skill_window != nil and @skill_window.visible
       @status_window.visible = false
