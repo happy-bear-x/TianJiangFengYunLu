@@ -11,8 +11,9 @@
 #   · 番外篇章：阿诺线（诺城地图 + 开关 226..256）、天明线（百家村地图 +
 #     变量 101）。
 # 由本脚本把这些状态翻译成「章节 / 当前目标 / 目标地点 / 提示」：
-#   1. 地图右上角常驻一条小提示（当前目标），点一下展开详情面板；
-#   2. 菜单「系统 → 游戏帮助（任务页）」第一项动态显示当前主线详情。
+#   1. 地图左上角常驻一条小提示（当前目标），点一下展开详情面板；
+#   2. 菜单「系统 → 游戏帮助（任务页）」第一项动态显示当前主线详情，
+#      该页底部有开关可控制地图上是否显示这条提示。
 #
 # 注入位置：Main 之前（依赖 Window_Base / Scene_Map / Game_Task /
 #           TJTouch 已定义）。
@@ -516,6 +517,22 @@ module TJMainQuest
     false
   end
 
+  # 主界面 HUD 显示开关：借用原版空闲开关 19（事件与脚本均未使用）。
+  # 存的是「隐藏」语义——默认 OFF，新存档 / 旧存档都默认显示 HUD。
+  HIDE_SWITCH = 19
+
+  def self.hud_visible?
+    !sw(HIDE_SWITCH)
+  end
+
+  def self.toggle_hud_visible
+    return false unless $game_switches
+    $game_switches[HIDE_SWITCH] = !sw(HIDE_SWITCH)
+    hud_visible?
+  rescue Exception
+    false
+  end
+
   def self.var(i)
     v = $game_variables ? $game_variables[i] : 0
     v.to_i
@@ -573,11 +590,10 @@ module TJMainQuest
   def self.briefing_text(info)
     return "" if info.nil?
     s = ""
-    s << "\\c[6]【#{info[:chapter]}】\\c[0]\n\n"
-    s << "\\c[4]当前目标：\\c[0]#{info[:title]}\n"
-    s << "\\c[4]目标地点：\\c[0]#{info[:place]}\n\n"
-    s << "\\c[9]提示：\\c[0]\n#{info[:detail]}\n\n"
-    s << "\\c[8]地图右上角会常驻显示当前目标，点一下即可展开或收起。\\c[0]"
+    s << "\\c[6]【#{info[:chapter]}】\\c[0]\n"
+    s << "\\c[4]目标：\\c[0]#{info[:title]}\n"
+    s << "\\c[4]地点：\\c[0]#{info[:place]}\n"
+    s << "\\c[9]提示：\\c[0]#{info[:detail]}"
     s
   end
 
@@ -601,14 +617,16 @@ module TJMainQuest
   # ---------------------------------------------------------------
   # 地图 HUD
   # ---------------------------------------------------------------
-  BAR_W = 360
-  BAR_H = 78
-  PANEL_W = 470
+  BAR_W = 272
+  BAR_H = 66
+  PANEL_W = 404
   HUD_Z = 9000
+  HUD_X = 8
+  HUD_Y = 8
 
   class BarWindow < Window_Base
     def initialize
-      super(Graphics.width - BAR_W - 8, 8, BAR_W, BAR_H)
+      super(HUD_X, HUD_Y, BAR_W, BAR_H)
       self.z = HUD_Z
       self.back_opacity = 170
       self.opacity = 255
@@ -624,25 +642,25 @@ module TJMainQuest
       self.contents.clear
       c = self.contents
       c.font.bold = true
-      c.font.size = 14
-      c.font.color = Color.new(255, 226, 150, 255)
-      c.draw_text(0, 0, c.width - 74, 18, "◆ 主线  #{info[:chapter]}", 0)
-      c.font.bold = false
       c.font.size = 11
+      c.font.color = Color.new(255, 226, 150, 255)
+      c.draw_text(0, 0, c.width - 26, 15, "◆ 主线  #{info[:chapter]}", 0)
+      c.font.bold = false
+      c.font.size = 9
       c.font.color = Color.new(220, 220, 220, 170)
-      c.draw_text(c.width - 74, 2, 74, 16, expanded ? "轻点收起" : "点此详情", 2)
+      c.draw_text(c.width - 26, 1, 26, 14, expanded ? "收起" : "详情", 2)
       c.font.bold = true
-      c.font.size = 17
+      c.font.size = 14
       c.font.color = Color.new(255, 255, 255, 255)
-      c.draw_text(0, 20, c.width, 24, info[:title], 0)
+      c.draw_text(0, 14, c.width, 20, info[:title], 0)
     end
   end
 
   class PanelWindow < Window_Base
     def initialize(info, lines)
       @lines = lines
-      content_h = 74 + lines.size * 21 + 26
-      super(Graphics.width - PANEL_W - 8, 8 + BAR_H + 4, PANEL_W, content_h + 32)
+      content_h = 60 + lines.size * 18 + 20
+      super(HUD_X, HUD_Y + BAR_H + 4, PANEL_W, content_h + 32)
       self.z = HUD_Z - 1
       self.back_opacity = 215
       self.opacity = 255
@@ -659,26 +677,25 @@ module TJMainQuest
       c = self.contents
       c.clear
       c.font.bold = true
-      c.font.size = 17
+      c.font.size = 15
       c.font.color = Color.new(255, 226, 150, 255)
-      c.draw_text(0, 0, c.width, 22, "【#{info[:chapter]}】", 0)
+      c.draw_text(0, 0, c.width, 20, "【#{info[:chapter]}】", 0)
       c.font.bold = false
-      c.font.size = 16
+      c.font.size = 14
       c.font.color = Color.new(255, 255, 255, 255)
-      c.draw_text(0, 24, c.width, 22, "目标：#{info[:title]}", 0)
-      c.font.size = 14
+      c.draw_text(0, 20, c.width, 20, "目标：#{info[:title]}", 0)
+      c.font.size = 12
       c.font.color = Color.new(180, 220, 255, 255)
-      c.draw_text(0, 48, c.width, 20, "地点：#{info[:place]}", 0)
-      c.font.size = 14
+      c.draw_text(0, 40, c.width, 18, "地点：#{info[:place]}", 0)
       c.font.color = Color.new(235, 235, 235, 255)
-      y = 74
+      y = 60
       @lines.each do |ln|
-        c.draw_text(0, y, c.width, 20, ln, 0)
-        y += 21
+        c.draw_text(0, y, c.width, 18, ln, 0)
+        y += 18
       end
-      c.font.size = 11
+      c.font.size = 10
       c.font.color = Color.new(200, 200, 200, 170)
-      c.draw_text(0, y + 4, c.width, 16, "轻点提示条或本面板可收起", 0)
+      c.draw_text(0, y + 3, c.width, 14, "轻点提示条或本面板可收起", 0)
     end
   end
 
@@ -728,7 +745,11 @@ module TJMainQuest
     def rebuild_panel
       dispose_panel
       return if @info.nil?
-      lines = TJMainQuest.wrap_text(@bar.contents, @info[:detail], PANEL_W - 32)
+      # 先按面板正文字号量宽度再折行（text_size 用的是当前 font）
+      c = @bar.contents
+      c.font.bold = false
+      c.font.size = 12
+      lines = TJMainQuest.wrap_text(c, @info[:detail], PANEL_W - 32)
       @panel = PanelWindow.new(@info, lines)
     end
 
@@ -756,7 +777,7 @@ module TJMainQuest
     @active = true
     @key = nil
     @tick = 0
-    @hud = Hud.new
+    @hud = hud_visible? ? Hud.new : nil
     refresh_hud(true)
   end
 
@@ -776,12 +797,29 @@ module TJMainQuest
   end
 
   def self.refresh_hud(force)
+    return if @hud.nil?
     info = resolve
     return if info.nil?
     key = [info[:chapter], info[:title], info[:place], info[:detail]]
     return if !force && key == @key
     @key = key
     @hud.set_info(info) if @hud
+  end
+
+  # 任务页底部开关的触摸命中（只在点中按钮矩形时才取 tap 边沿，避免误消费普通点击）
+  def self.handle_task_toggle_tap
+    return false unless defined?(Scene_Task) && $scene.is_a?(Scene_Task)
+    win = $scene.instance_variable_get(:@tj_hud_toggle)
+    return false if win.nil? || !win.visible
+    return false unless defined?(TJTouch) && TJTouch.respond_to?(:tap_signal?)
+    x = (Input.mouse_x || 0).to_i
+    y = (Input.mouse_y || 0).to_i
+    return false unless win.hit?(x, y)
+    return false unless TJTouch.tap_signal?
+    win.toggle
+    true
+  rescue Exception
+    false
   end
 
   # 触摸命中：返回 true 表示已消费这次点击
@@ -847,7 +885,102 @@ if defined?(Game_Party) && defined?(Game_Task)
 end
 
 # =====================================================================
-# 接入二：Scene_Map 生命周期
+# 接入二：任务页底部的 HUD 显示开关
+# =====================================================================
+if defined?(Window_Base)
+  module TJMainQuest
+    class ToggleWindow < Window_Base
+      def initialize
+        super(240, 432, 400, 48)
+        self.z = 500
+        self.back_opacity = 230
+        self.opacity = 255
+        self.active = false
+        self.contents = Bitmap.new(width - 32, height - 32)
+        refresh
+      end
+
+      def hit?(x, y)
+        visible && x >= self.x && x < self.x + width && y >= self.y && y < self.y + height
+      end
+
+      def refresh
+        return if self.contents.nil?
+        self.contents.clear
+        c = self.contents
+        on = TJMainQuest.hud_visible?
+        c.font.bold = true
+        c.font.size = 13
+        c.font.color = Color.new(255, 226, 150, 255)
+        c.draw_text(0, 1, 150, 16, "主界面主线提示：", 0)
+        c.font.color = on ? Color.new(150, 255, 170, 255) : Color.new(190, 190, 190, 255)
+        c.draw_text(150, 1, 44, 16, on ? "显示" : "隐藏", 0)
+        c.font.bold = false
+        c.font.size = 11
+        c.font.color = Color.new(210, 210, 210, 200)
+        c.draw_text(200, 3, 160, 16, "（点这里切换）", 2)
+      end
+
+      def toggle
+        TJMainQuest.toggle_hud_visible
+        refresh
+        begin
+          $game_system.se_play($data_system.decision_se)
+        rescue Exception
+        end
+      end
+    end
+  end
+end
+
+if defined?(Scene_Task)
+  class Scene_Task
+    unless method_defined?(:tjq_scene_task_main)
+      alias_method :tjq_scene_task_main, :main
+    end
+
+    def main
+      @tj_hud_toggle = nil
+      begin
+        tjq_scene_task_main
+      ensure
+        if @tj_hud_toggle
+          begin
+            @tj_hud_toggle.dispose
+          rescue Exception
+          end
+          @tj_hud_toggle = nil
+        end
+      end
+    end
+
+    unless method_defined?(:tjq_scene_task_update)
+      alias_method :tjq_scene_task_update, :update
+    end
+
+    def update
+      tjq_scene_task_update
+      tjq_update_hud_toggle
+    end
+
+    def tjq_update_hud_toggle
+      if @tj_hud_toggle.nil? && defined?(TJMainQuest::ToggleWindow)
+        @tj_hud_toggle = TJMainQuest::ToggleWindow.new
+      end
+      return if @tj_hud_toggle.nil?
+      showing = false
+      begin
+        showing = ($game_party.latest_task == 1000)
+      rescue Exception
+        showing = false
+      end
+      @tj_hud_toggle.visible = showing
+    end
+  end
+end
+
+# =====================================================================
+# 接入三：Scene_Map 生命周期
 # =====================================================================
 if defined?(Scene_Map)
   class Scene_Map
@@ -876,7 +1009,7 @@ if defined?(Scene_Map)
 end
 
 # =====================================================================
-# 接入三：触摸层 —— 点在 HUD 上先由主线提示消费，其余交还 TJTouch
+# 接入四：触摸层 —— 点在 HUD / 任务页开关上先由主线提示消费，其余交还 TJTouch
 # =====================================================================
 if defined?(TJTouch)
   module TJTouch
@@ -885,6 +1018,7 @@ if defined?(TJTouch)
         alias_method :tjq_process_click_orig, :process_click
 
         def process_click
+          return if TJMainQuest.handle_task_toggle_tap
           return if TJMainQuest.handle_tap
           tjq_process_click_orig
         end
