@@ -528,9 +528,21 @@ module TJMainQuest
   def self.toggle_hud_visible
     return false unless $game_switches
     $game_switches[HIDE_SWITCH] = !sw(HIDE_SWITCH)
-    hud_visible?
+    vis = hud_visible?
+    @collapsed = false if vis
+    vis
   rescue Exception
     false
+  end
+
+  # 收到侧边栏的状态：只在本次运行内记住（跨地图/进出菜单保持），
+  # 重启游戏回到默认提示条；不占用存档开关。
+  def self.collapsed?
+    @collapsed == true
+  end
+
+  def self.set_collapsed(v)
+    @collapsed = v ? true : false
   end
 
   def self.var(i)
@@ -623,6 +635,9 @@ module TJMainQuest
   HUD_Z = 9000
   HUD_X = 8
   HUD_Y = 8
+  ICON_W = 40
+  ICON_H = 40
+  ICON_OPACITY = 170
 
   class BarWindow < Window_Base
     def initialize
@@ -635,7 +650,17 @@ module TJMainQuest
     end
 
     def hit?(x, y)
+      return false unless visible
       x >= self.x && x < self.x + BAR_W && y >= self.y && y < self.y + BAR_H
+    end
+
+    # 右上角抽屉按钮的命中区（带一点外扩，手指好点）
+    def collapse_hit?(x, y)
+      return false unless visible
+      return false if self.contents.nil?
+      bx = self.x + 16 + self.contents.width - 30
+      by = self.y + 16
+      x >= bx && x < self.x + BAR_W && y >= by && y < by + 26
     end
 
     def refresh(info, expanded)
@@ -644,15 +669,61 @@ module TJMainQuest
       c.font.bold = true
       c.font.size = 11
       c.font.color = Color.new(255, 226, 150, 255)
-      c.draw_text(0, 0, c.width - 26, 15, "◆ 主线  #{info[:chapter]}", 0)
-      c.font.bold = false
-      c.font.size = 9
-      c.font.color = Color.new(220, 220, 220, 170)
-      c.draw_text(c.width - 26, 1, 26, 14, expanded ? "收起" : "详情", 2)
+      c.draw_text(0, 0, c.width - 28, 15, "◆ 主线  #{info[:chapter]}", 0)
+      # 右上角折叠按钮：把整条提示收进左上角图标
+      bx = c.width - 26
+      c.fill_rect(Rect.new(bx, 0, 26, 17), Color.new(0, 0, 0, 110))
+      c.font.bold = true
+      c.font.size = 10
+      c.font.color = Color.new(255, 226, 150, 255)
+      c.draw_text(bx, 2, 26, 15, "◀", 1)
       c.font.bold = true
       c.font.size = 14
       c.font.color = Color.new(255, 255, 255, 255)
-      c.draw_text(0, 14, c.width, 20, info[:title], 0)
+      c.draw_text(0, 14, c.width - 26, 20, info[:title], 0)
+      c.font.bold = false
+      c.font.size = 9
+      c.font.color = Color.new(220, 220, 220, 170)
+      c.draw_text(c.width - 26, 17, 26, 14, expanded ? "收起" : "详情", 2)
+    end
+  end
+
+  # 收起后留在屏幕左上角的半透明小图标（Sprite，不占窗口皮肤边框）
+  class IconSprite < Sprite
+    def initialize
+      super()
+      self.x = HUD_X
+      self.y = HUD_Y
+      self.z = HUD_Z
+      self.opacity = ICON_OPACITY
+      self.visible = true
+      bmp = Bitmap.new(ICON_W, ICON_H)
+      bmp.fill_rect(Rect.new(0, 0, ICON_W, ICON_H), Color.new(18, 16, 26, 150))
+      col = Color.new(255, 226, 150, 230)
+      bmp.fill_rect(Rect.new(0, 0, ICON_W, 1), col)
+      bmp.fill_rect(Rect.new(0, ICON_H - 1, ICON_W, 1), col)
+      bmp.fill_rect(Rect.new(0, 0, 1, ICON_H), col)
+      bmp.fill_rect(Rect.new(ICON_W - 1, 0, 1, ICON_H), col)
+      bmp.font.bold = true
+      bmp.font.size = 14
+      bmp.font.color = Color.new(255, 226, 150, 255)
+      bmp.draw_text(0, 2, ICON_W, 17, "◆", 1)
+      bmp.font.size = 9
+      bmp.font.color = Color.new(240, 240, 240, 255)
+      bmp.draw_text(0, 21, ICON_W, 12, "主线", 1)
+      self.bitmap = bmp
+    end
+
+    def hit?(x, y)
+      visible && x >= self.x - 4 && x < self.x + ICON_W + 4 &&
+        y >= self.y - 4 && y < self.y + ICON_H + 4
+    end
+
+    def dispose
+      bmp = self.bitmap
+      self.bitmap = nil
+      bmp.dispose if bmp && bmp.respond_to?(:dispose)
+      super
     end
   end
 
@@ -695,25 +766,31 @@ module TJMainQuest
       end
       c.font.size = 10
       c.font.color = Color.new(200, 200, 200, 170)
-      c.draw_text(0, y + 3, c.width, 14, "轻点提示条或本面板可收起", 0)
+      c.draw_text(0, y + 3, c.width, 14, "轻点提示条展开/收起详情；点右上角 ◀ 收到左上角图标", 0)
     end
   end
 
   class Hud
-    def initialize
+    def initialize(collapsed = false)
       @bar = BarWindow.new
+      @icon = IconSprite.new
+      @icon.visible = false
       @panel = nil
       @info = nil
       @expanded = false
+      @collapsed = false
+      collapse_to_icon if collapsed
     end
 
     def set_info(info)
       @info = info
+      return if @collapsed
       @bar.refresh(info, @expanded)
       rebuild_panel if @expanded
     end
 
     def toggle
+      return if @collapsed
       @expanded = !@expanded
       if @expanded
         rebuild_panel
@@ -724,18 +801,51 @@ module TJMainQuest
     end
 
     def collapse
+      return if @collapsed
       return unless @expanded
       @expanded = false
       dispose_panel
       @bar.refresh(@info, false) if @info
     end
 
+    # 抽屉收起：提示条与详情都隐藏，只在左上角留一个半透明小图标
+    def collapse_to_icon
+      @expanded = false
+      dispose_panel
+      @collapsed = true
+      @bar.visible = false if @bar
+      @icon.visible = true if @icon
+      TJMainQuest.set_collapsed(true)
+    end
+
+    # 点图标：重新展开成提示条
+    def expand_from_icon
+      return unless @collapsed
+      @collapsed = false
+      @icon.visible = false if @icon
+      @bar.visible = true if @bar
+      @bar.refresh(@info, false) if !@bar.nil? && @info
+      TJMainQuest.set_collapsed(false)
+    end
+
+    def collapsed?
+      @collapsed == true
+    end
+
     def bar_hit?(x, y)
-      !@bar.nil? && @bar.hit?(x, y)
+      !@collapsed && !@bar.nil? && @bar.hit?(x, y)
+    end
+
+    def collapse_btn_hit?(x, y)
+      !@collapsed && !@bar.nil? && @bar.collapse_hit?(x, y)
+    end
+
+    def icon_hit?(x, y)
+      @collapsed && !@icon.nil? && @icon.hit?(x, y)
     end
 
     def panel_hit?(x, y)
-      !@panel.nil? && @panel.hit?(x, y)
+      !@collapsed && !@panel.nil? && @panel.hit?(x, y)
     end
 
     def panel_visible?
@@ -763,6 +873,8 @@ module TJMainQuest
       dispose_panel
       @bar.dispose if @bar
       @bar = nil
+      @icon.dispose if @icon
+      @icon = nil
     end
   end
 
@@ -777,7 +889,7 @@ module TJMainQuest
     @active = true
     @key = nil
     @tick = 0
-    @hud = hud_visible? ? Hud.new : nil
+    @hud = hud_visible? ? Hud.new(@collapsed == true) : nil
     refresh_hud(true)
   end
 
@@ -831,16 +943,28 @@ module TJMainQuest
     return false unless TJTouch.tap_signal?
     x = (Input.mouse_x || 0).to_i
     y = (Input.mouse_y || 0).to_i
-    if @hud.bar_hit?(x, y)
-      @hud.toggle
-      return true
-    end
-    if @hud.panel_visible? && @hud.panel_hit?(x, y)
-      @hud.collapse
-      return true
-    end
-    if @hud.panel_visible?
-      @hud.collapse
+    if @hud.collapsed?
+      # 只留下左上角小图标：点它展开回提示条
+      if @hud.icon_hit?(x, y)
+        @hud.expand_from_icon
+        return true
+      end
+    else
+      if @hud.collapse_btn_hit?(x, y)
+        @hud.collapse_to_icon
+        return true
+      end
+      if @hud.bar_hit?(x, y)
+        @hud.toggle
+        return true
+      end
+      if @hud.panel_visible? && @hud.panel_hit?(x, y)
+        @hud.collapse
+        return true
+      end
+      if @hud.panel_visible?
+        @hud.collapse
+      end
     end
     # 没点中 HUD：把边沿还给 TJTouch 的原始处理
     TJTouch.instance_variable_set(:@tap_prev, false)
